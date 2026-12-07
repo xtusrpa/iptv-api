@@ -33,12 +33,6 @@ jobs:
         id: pages
         uses: actions/configure-pages@v5
 
-      - name: Load upstream configuration
-        if: github.repository_owner == 'Guovin'
-        run: |
-          git fetch --depth=1 origin gd
-          git archive FETCH_HEAD config | tar -x
-
       - name: Record checked-out revision and state key
         id: source
         env:
@@ -124,18 +118,6 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Report non-persistent configuration changes
-        run: |
-          if ! diff -qr "$RUNNER_TEMP/iptv-config-before" config >/dev/null; then
-            echo "::warning::The update changed files under config/. These changes are not committed by the workflow."
-            {
-              echo "### Configuration notice"
-              echo
-              echo "The update changed files under \`config/\` (for example through automatic source disabling)."
-              echo "The workflow intentionally did not commit those changes. Use Docker, CLI, or the GUI when this state must persist."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - name: Check that Git history was not changed
         env:
           SOURCE_SHA: ${{ steps.source.outputs.sha }}
@@ -156,45 +138,6 @@ jobs:
             output/data/cache.gz
             output/data/frozen.gz
           key: ${{ steps.source.outputs.state_key }}
-
-      - name: Add subscription links to summary
-        env:
-          PAGES_BASE: ${{ steps.generate.outputs.pages_base_url }}
-          RELEASE_BASE: https://github.com/${{ github.repository }}/releases/download/${{ steps.release.outputs.tag }}
-        run: |
-          {
-            echo "### Published playlist"
-            echo
-            echo "在线链接 / Online links"
-            echo "- Pages TXT: $PAGES_BASE/result.txt"
-            if [[ -f release-assets/result.m3u ]]; then
-              echo "- Pages M3U: $PAGES_BASE/result.m3u"
-            fi
-            if [[ -f release-assets/epg.gz ]]; then
-              echo "- Pages EPG: $PAGES_BASE/epg.gz"
-            fi
-            echo
-            echo "下载链接 / Download links"
-            echo "- Pages result page (preview/download): $PAGES_BASE"
-            echo "- Release TXT: $RELEASE_BASE/result.txt"
-            if [[ -f release-assets/result.m3u ]]; then
-              echo "- Release M3U: $RELEASE_BASE/result.m3u"
-            fi
-            if [[ -f release-assets/epg.gz ]]; then
-              echo "- Release EPG: $RELEASE_BASE/epg.gz"
-            fi
-            if [[ -f release-assets/log.log ]]; then
-              echo "- Release runtime log: $RELEASE_BASE/log.log"
-            fi
-            if [[ -f release-assets/result.log ]]; then
-              echo "- Release result log: $RELEASE_BASE/result.log"
-            fi
-            if [[ -f release-assets/unmatch.log ]]; then
-              echo "- Release unmatched channels: $RELEASE_BASE/unmatch.log"
-            fi
-            echo
-            echo "Generated from \`${{ steps.assets.outputs.final_file }}\` without creating a Git commit."
-          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-pages:
     needs: generate
@@ -235,10 +178,9 @@ jobs:
           SOURCE_SHA: ${{ needs.generate.outputs.source_sha }}
         run: |
           release_title="$RELEASE_TITLE"
-          pages_link="<a href=\"$PAGES_BASE\" target=\"_blank\" rel=\"noopener noreferrer\">打开 GitHub Pages 结果页面 / Open GitHub Pages results page</a>"
-          printf -v release_notes '%s\n\n%s\n\n%s' \
-            "手动生成的 IPTV 结果。GitHub Pages 页面提供在线订阅地址与预览，下载按钮指向本次 Release 的结果文件和日志附件。" \
-            "Manually generated IPTV results. The GitHub Pages page provides subscription URLs and previews; its Download buttons point to this Release's result files and logs." \
+          pages_link="<a href=\"$PAGES_BASE\" target=\"_blank\" rel=\"noopener noreferrer\">Open GitHub Pages results page</a>"
+          printf -v release_notes '%s\n\n%s' \
+            "Manually generated IPTV results." \
             "$pages_link"
 
           mapfile -d '' local_assets < <(find release-assets -maxdepth 1 -type f -size +0c -print0 | sort -z)
@@ -249,19 +191,12 @@ jobs:
             --notes "$release_notes" \
             --prerelease
 
-          find release-assets -maxdepth 1 -type f -size +0c -printf '%f\n' | sort > /tmp/local-assets.txt
-          gh release view "$RELEASE_TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --json assets \
-            --jq '.assets[].name' | sort > /tmp/remote-assets.txt
-          diff -u /tmp/local-assets.txt /tmp/remote-assets.txt
-          # 将生成的 result.m3u 单独推送到 output 分支供 CDN 调用
-       mkdir -p /tmp/cdn-out
-       cp release-assets/result.m3u /tmp/cdn-out/
-       cd /tmp/cdn-out
-       git init -b output
-       git config user.name "github-actions[bot]"
-       git config user.email "github-actions[bot]@users.noreply.github.com"
-       git add result.m3u
-       git commit -m "update m3u"
-       git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" output
+          mkdir -p /tmp/cdn-out
+          cp release-assets/result.m3u /tmp/cdn-out/
+          cd /tmp/cdn-out
+          git init -b output
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add result.m3u
+          git commit -m "update m3u"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" output
