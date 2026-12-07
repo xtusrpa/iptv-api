@@ -2,6 +2,9 @@ name: Generate playlist manually
 
 on:
   workflow_dispatch:
+  schedule:
+    # 每隔 3 天的北京时间凌晨 03:41 自动更新（对应 UTC 时间 19:41，冷门低峰时段）
+    - cron: '41 19 */3 * *'
 
 permissions:
   contents: write
